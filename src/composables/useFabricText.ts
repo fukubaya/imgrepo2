@@ -186,15 +186,17 @@ export function useFabricText() {
   const splitTextAtCursor = (textObject: Textbox, callback: (newText: Textbox) => void) => {
     const selectionStart = textObject.selectionStart || 0;
     const selectionEnd = textObject.selectionEnd || 0;
-    const fullText = textObject.text || "";
+    const graphemes = textObject._text?.length
+      ? textObject._text
+      : textObject.graphemeSplit(textObject.text || "");
 
     const splitIndex = Math.max(selectionStart, selectionEnd);
-    if (splitIndex === 0 || splitIndex === fullText.length) {
+    if (splitIndex <= 0 || splitIndex >= graphemes.length) {
       return; // 分割できない
     }
 
-    const firstPart = fullText.slice(0, splitIndex);
-    const secondPart = fullText.slice(splitIndex);
+    const firstPart = graphemes.slice(0, splitIndex).join("");
+    const secondPart = graphemes.slice(splitIndex).join("");
 
     textObject.set({ text: firstPart });
     textObject.canvas?.requestRenderAll();
