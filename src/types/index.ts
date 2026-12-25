@@ -16,9 +16,14 @@ export interface FontOption {
   category?: string;
 }
 
+// エフェクトプリセットのカテゴリ
+export type TextEffectCategory = "telop" | "pop" | "neon" | "chic" | "basic";
+
 // テキスト効果プリセット
 export interface TextEffectPreset {
   name: string;
+  category?: TextEffectCategory;
+  previewDark?: boolean;
   shadow?: {
     color: string;
     blur: number;

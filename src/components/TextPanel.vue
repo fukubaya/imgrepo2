@@ -509,28 +509,26 @@
         <!-- エフェクトプリセット -->
         <div class="effect-section">
           <h4>エフェクトプリセット</h4>
+          <div class="preset-categories">
+            <button
+              v-for="cat in TEXT_EFFECT_CATEGORIES"
+              :key="cat.value"
+              @click="selectedPresetCategory = cat.value"
+              class="preset-category-btn"
+              :class="{ active: selectedPresetCategory === cat.value }"
+            >
+              {{ cat.label }}
+            </button>
+          </div>
           <div class="effect-presets">
             <button
-              v-for="(preset, key) in TEXT_EFFECT_PRESETS"
+              v-for="[key, preset] in filteredPresets"
               :key="key"
               @click="applyPreset(key)"
               class="preset-btn"
+              :class="{ 'preset-btn-dark': preset.previewDark && !preset.textBackgroundColor }"
               :title="preset.name"
-              :style="
-                {
-                  textShadow: preset.shadow
-                    ? `${preset.shadow.offsetX}px ${preset.shadow.offsetY}px ${preset.shadow.blur}px ${preset.shadow.color}`
-                    : 'none',
-                  '-webkit-text-stroke': preset.stroke
-                    ? `${
-                      preset.strokeWidth || 1
-                    }px ${preset.stroke}`
-                    : 'none',
-                  backgroundColor: preset.textBackgroundColor
-                    ? preset.textBackgroundColor
-                    : 'transparent',
-                }
-              "
+              :style="getPresetButtonStyle(preset)"
             >
               {{ preset.name }}
             </button>
@@ -552,7 +550,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useFabricText } from "../composables/useFabricText";
 import { useFont } from "../composables/useFont";
 import { AVAILABLE_FONTS, DEFAULT_FONT } from "../constants/fonts";
-import { TEXT_EFFECT_PRESETS } from "../constants/textEffects";
+import { TEXT_EFFECT_CATEGORIES, TEXT_EFFECT_PRESETS } from "../constants/textEffects";
+import type { TextEffectCategory, TextEffectPreset } from "../types";
 import {
   extractRGBA,
   hexToRgb,
@@ -1084,6 +1083,40 @@ const updateBackgroundColor = () => {
   }
 };
 
+// プリセットカテゴリフィルタ
+const selectedPresetCategory = ref<"all" | TextEffectCategory>("all");
+
+const filteredPresets = computed(() => {
+  const entries = Object.entries(TEXT_EFFECT_PRESETS);
+  if (selectedPresetCategory.value === "all") {
+    return entries;
+  }
+  return entries.filter(([, preset]) => preset.category === selectedPresetCategory.value);
+});
+
+const getPresetButtonStyle = (preset: TextEffectPreset) => {
+  const strokeWidth = preset.stroke ? Math.min(preset.strokeWidth || 1, 1.5) : 0;
+  const shadow = preset.shadow
+    ? `${Math.max(-3, Math.min(3, preset.shadow.offsetX))}px ${
+      Math.max(-3, Math.min(3, preset.shadow.offsetY))
+    }px ${Math.min(preset.shadow.blur, 8)}px ${preset.shadow.color}`
+    : "none";
+
+  return {
+    color: preset.fill || (preset.previewDark ? "#ffffff" : "#222222"),
+    textShadow: shadow,
+    "-webkit-text-stroke": preset.stroke ? `${strokeWidth}px ${preset.stroke}` : "none",
+    paintOrder: "stroke fill",
+    backgroundColor: preset.textBackgroundColor
+      ? preset.textBackgroundColor
+      : preset.previewDark
+      ? "#242936"
+      : "#ffffff",
+    fontWeight: preset.fontWeight ? String(preset.fontWeight) : "normal",
+    fontStyle: preset.fontStyle || "normal",
+  };
+};
+
 // エフェクトプリセットの適用
 const applyPreset = (presetName: string) => {
   if (!selectedText.value) return;
@@ -1125,6 +1158,14 @@ const applyPreset = (presetName: string) => {
       const rgba = extractRGBA(preset.fill);
       textColor.value = rgbToHex(rgba);
       textColorOpacity.value = rgba.a ? rgba.a / 100 : 1;
+    }
+
+    // 太字・斜体もUI同期
+    if (preset.fontWeight !== undefined) {
+      isBold.value = preset.fontWeight === "bold";
+    }
+    if (preset.fontStyle !== undefined) {
+      isItalic.value = preset.fontStyle === "italic";
     }
 
     // プリセット設定を反映
@@ -1367,6 +1408,34 @@ input:checked + .toggle-slider:before {
   transform: translateX(20px);
 }
 
+.preset-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.preset-category-btn {
+  padding: 3px 8px;
+  border: 1px solid #ddd;
+  background-color: #f8f9fa;
+  color: #555;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 11px;
+  transition: all 0.2s;
+}
+
+.preset-category-btn:hover {
+  background-color: #eceff1;
+}
+
+.preset-category-btn.active {
+  background-color: #2196F3;
+  border-color: #2196F3;
+  color: #fff;
+}
+
 .effect-presets {
   display: flex;
   flex-wrap: wrap;
@@ -1383,8 +1452,12 @@ input:checked + .toggle-slider:before {
   transition: all 0.2s;
 }
 
+.preset-btn-dark {
+  border-color: #3a4152;
+}
+
 .preset-btn:hover {
-  background-color: #f5f5f5;
+  opacity: 0.88;
 }
 
 .empty-state {
