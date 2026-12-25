@@ -113,8 +113,26 @@ export function useFabricCanvas() {
       return 1.0;
     }
 
-    const containerWidth = fCanvas.wrapperEl.parentElement?.offsetWidth || fCanvas.width;
-    const containerHeight = fCanvas.wrapperEl.parentElement?.offsetHeight || fCanvas.height;
+    const parentEl = fCanvas.wrapperEl.parentElement;
+    const grandParentEl = parentEl?.parentElement;
+    const greatGrandParentEl = grandParentEl?.parentElement;
+
+    // 親コンテナの本来の幅・高さを正しく計測するため、過去のインライン指定があれば一旦リセット
+    if (parentEl) {
+      parentEl.style.width = "";
+      parentEl.style.height = "";
+    }
+    if (grandParentEl) {
+      grandParentEl.style.width = "";
+      grandParentEl.style.height = "";
+    }
+    if (greatGrandParentEl) {
+      greatGrandParentEl.style.width = "";
+      greatGrandParentEl.style.height = "";
+    }
+
+    const containerWidth = parentEl?.clientWidth || parentEl?.offsetWidth || fCanvas.width;
+    const containerHeight = parentEl?.clientHeight || parentEl?.offsetHeight || fCanvas.height;
 
     // 画像のサイズを取得
     const imgWidth = fabricImage.width || 1;
@@ -126,22 +144,28 @@ export function useFabricCanvas() {
     let scale = Math.min(scaleX, scaleY);
 
     // キャンバスのラッパー要素のサイズを設定
-    let elWidth;
-    let elHeight;
+    let elWidth: number;
+    let elHeight: number;
     // アスペクト比に基づいてキャンバスのサイズを設定
     if (containerWidth <= 600) {
       // スマートフォンや小さい画面の場合、幅を優先
       elWidth = containerWidth;
       elHeight = containerWidth * (imgHeight / imgWidth);
       scale = scaleX;
-      fCanvas.wrapperEl.parentElement!.style.width = elWidth + "px";
-      fCanvas.wrapperEl.parentElement!.style.height = elHeight + "px";
-
-      fCanvas.wrapperEl.parentElement!.parentElement!.style.width = elWidth + "px";
-      fCanvas.wrapperEl.parentElement!.parentElement!.style.height = elHeight + "px";
-
-      fCanvas.wrapperEl.parentElement!.parentElement!.parentElement!.style.width = elWidth + "px";
-      fCanvas.wrapperEl.parentElement!.parentElement!.parentElement!.style.height = elHeight + "px";
+      const roundedWidth = Math.round(elWidth);
+      const roundedHeight = Math.round(elHeight);
+      if (parentEl) {
+        parentEl.style.width = roundedWidth + "px";
+        parentEl.style.height = roundedHeight + "px";
+      }
+      if (grandParentEl) {
+        grandParentEl.style.width = roundedWidth + "px";
+        grandParentEl.style.height = roundedHeight + "px";
+      }
+      if (greatGrandParentEl) {
+        greatGrandParentEl.style.width = roundedWidth + "px";
+        greatGrandParentEl.style.height = roundedHeight + "px";
+      }
     } else if (scaleX > scaleY) {
       elWidth = containerHeight * (imgWidth / imgHeight);
       elHeight = containerHeight;
