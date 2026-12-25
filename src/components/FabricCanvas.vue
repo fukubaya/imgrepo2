@@ -169,8 +169,8 @@ onMounted(() => {
     // キャンバスの初期化（初期メモリ消費を抑えるためコンテナサイズで初期化）
     try {
       const parentEl = canvasEl.value.parentElement;
-      const initialWidth = parentEl?.offsetWidth || Math.min(props.width, 300);
-      const initialHeight = parentEl?.offsetHeight || Math.min(props.height, 300);
+      const initialWidth = parentEl?.clientWidth || parentEl?.offsetWidth || 300;
+      const initialHeight = parentEl?.clientHeight || parentEl?.offsetHeight || 300;
       const canvas = initCanvas(canvasEl.value, {
         width: initialWidth,
         height: initialHeight,
@@ -382,6 +382,7 @@ defineExpose({
 <style scoped>
 .fabric-canvas-container {
   position: relative;
+  width: 100%;
   height: 100%;
   background-color: #f5f5f5;
   overflow: hidden;
