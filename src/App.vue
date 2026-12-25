@@ -35,7 +35,6 @@
         </div>
         <div v-else class="canvas-container">
           <FabricCanvas
-            ref="canvasRef"
             @object-selected="onObjectSelected"
             :width="1920"
             :height="1080"
@@ -61,7 +60,7 @@
       </p>
     </footer>
 
-    <InstallPrompt ref="installPromptRef" />
+    <InstallPrompt />
   </div>
 </template>
 
@@ -87,9 +86,7 @@ const { isOffline } = usePwa();
 const { exportCanvas } = useFabricCanvas();
 
 // コンポーネント参照
-const canvasRef = ref<InstanceType<typeof FabricCanvas> | null>(null);
 const textPanelRef = ref<InstanceType<typeof TextPanel> | null>(null);
-const installPromptRef = ref<InstanceType<typeof InstallPrompt> | null>(null);
 
 // TextPanelをFabricCanvasで利用できるようにprovide
 provide("textPanel", textPanelRef);
