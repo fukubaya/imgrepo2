@@ -84,7 +84,7 @@ const store = useEditorStore();
 // コンポーザブル
 const { downloadImage, shareImage: shareImageFile } = useFileHandling();
 const { isOffline } = usePwa();
-const { exportCanvas } = useFabricCanvas();
+const { exportCanvasBlob } = useFabricCanvas();
 
 // コンポーネント参照
 const canvasRef = ref<InstanceType<typeof FabricCanvas> | null>(null);
@@ -127,18 +127,19 @@ const onObjectSelected = () => {};
 
 // 画像のクリア
 const clearImage = () => {
+  store.setSelectedObject(null);
   store.setBackgroundImage(null);
 };
 
 // 画像のエクスポート
-const exportImage = () => {
+const exportImage = async () => {
   if (!store.canvas) return;
 
-  // キャンバスをエクスポート
-  const dataUrl = exportCanvas(store.canvas as unknown as Canvas, {
+  // キャンバスをBlobとしてエクスポート
+  const blob = await exportCanvasBlob(store.canvas as unknown as Canvas, {
     format: "jpeg",
   });
-  if (dataUrl) {
+  if (blob) {
     // ファイル名の生成（現在日時を含む）
     const now = new Date();
     const dateStr = `${now.getFullYear()}${
@@ -149,7 +150,7 @@ const exportImage = () => {
     const filename = `image_editor_${dateStr}`;
 
     // ダウンロード
-    downloadImage(dataUrl, filename, "jpg");
+    downloadImage(blob, filename, "jpg");
   }
 };
 
@@ -157,18 +158,18 @@ const exportImage = () => {
 const shareImage = async () => {
   if (!store.canvas) return;
 
-  // キャンバスをエクスポート
-  const dataUrl = exportCanvas(store.canvas as unknown as Canvas, {
+  // キャンバスをBlobとしてエクスポート
+  const blob = await exportCanvasBlob(store.canvas as unknown as Canvas, {
     format: "jpeg",
   });
-  if (dataUrl) {
+  if (blob) {
     // ファイル名の生成
     const filename = `画像テキストエディタ_${
       new Date().toISOString().split("T")[0]
     }`;
 
     // 共有
-    await shareImageFile(dataUrl, filename, "jpg");
+    await shareImageFile(blob, filename, "jpg");
   }
 };
 </script>

@@ -17,7 +17,7 @@
               <input
                 type="color"
                 v-model="fillColor"
-                @input="updateRect"
+                @input="debouncedUpdateRect"
                 class="style-color-picker"
               />
               <button
@@ -38,7 +38,7 @@
                 min="0"
                 max="1"
                 step="0.01"
-                @input="updateRect"
+                @input="debouncedUpdateRect"
                 class="effect-slider"
               />
               <button
@@ -67,7 +67,7 @@
               <input
                 type="color"
                 v-model="strokeColor"
-                @input="updateRect"
+                @input="debouncedUpdateRect"
                 class="style-color-picker"
               />
               <button
@@ -88,7 +88,7 @@
                 min="0"
                 max="1"
                 step="0.01"
-                @input="updateRect"
+                @input="debouncedUpdateRect"
                 class="effect-slider"
               />
               <button
@@ -130,7 +130,7 @@
                 min="0"
                 max="100"
                 step="1"
-                @input="updateRect"
+                @input="debouncedUpdateRect"
                 class="effect-slider"
               />
               <button
@@ -170,7 +170,7 @@
 
 <script setup lang="ts">
 import { Rect } from "fabric";
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { useFabricRect } from "../composables/useFabricRect";
 import { useEditorStore } from "../stores/editorStore";
 
@@ -277,6 +277,18 @@ const updateRect = () => {
       : undefined,
   });
 };
+
+let rectUpdateTimer: number | undefined;
+const debouncedUpdateRect = () => {
+  clearTimeout(rectUpdateTimer);
+  rectUpdateTimer = setTimeout(() => {
+    updateRect();
+  }, 100);
+};
+
+onUnmounted(() => {
+  clearTimeout(rectUpdateTimer);
+});
 </script>
 
 <style scoped>

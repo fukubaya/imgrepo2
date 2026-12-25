@@ -22,7 +22,7 @@
               v-for="font in availableFonts"
               :key="font.value"
               :value="font.value"
-              :style="{ fontFamily: font.value }"
+              :style="isMobile ? undefined : { fontFamily: font.value }"
             >
               {{ font.label }}
             </option>
@@ -557,6 +557,7 @@ import {
   extractRGBA,
   hexToRgb,
   isAvailableFont,
+  isMobileDevice,
   rgbToHex,
   roundToPointOne,
 } from "../lib/common";
@@ -576,6 +577,8 @@ const {
 
 // フォントリスト
 const availableFonts = ref(AVAILABLE_FONTS);
+const isMobile = isMobileDevice();
+let isMounted = true;
 
 // テキスト選択状態
 const isTextSelected = computed(() => {
@@ -607,12 +610,13 @@ const lineHeight = ref(1.2);
 
 //
 onMounted(() => {
-  // fontの読み込み
+  // fontの読み込み（useFont内で1回のみロード）
   loadFont(document, {
     kitId: import.meta.env.VITE_ADOBE_KITID,
     scriptTimeout: 3000,
     async: true,
     active: () => {
+      if (!isMounted) return;
       // フォント読み込み完了後に利用可能なフォントを更新
       availableFonts.value = AVAILABLE_FONTS.filter((font) => {
         return isAvailableFont(document, font);
@@ -621,6 +625,7 @@ onMounted(() => {
       store.selectedObject?.canvas?.requestRenderAll();
     },
     inactive: () => {
+      if (!isMounted) return;
       console.warn("Fonts failed to load");
     },
   });
@@ -702,6 +707,12 @@ watch(
 );
 
 onUnmounted(() => {
+  isMounted = false;
+  clearTimeout(fontTimer);
+  clearTimeout(colorTimer);
+  clearTimeout(scaleTimer);
+  clearTimeout(lineHeightTimer);
+  clearTimeout(updateTimer);
   if (store.canvas) {
     store.canvas.off("object:scaling", handleCanvasObjectModified);
     store.canvas.off("object:modified", handleCanvasObjectModified);
