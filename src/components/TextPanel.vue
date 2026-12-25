@@ -15,7 +15,7 @@
           <select
             id="text-font"
             v-model="fontFamily"
-            @change="debouncedUpdateStyle"
+            @change="debouncedUpdateFontFamily"
             class="style-select"
           >
             <option
@@ -36,8 +36,8 @@
               <button
                 class="step-btn"
                 @click="
-                  scale = Math.round((scale - 0.1) * 10) / 10;
-                  updateStyle();
+                  scale = Math.max(0.1, Math.round((scale - 0.1) * 10) / 10);
+                  updateScale();
                 "
               >
                 -
@@ -49,14 +49,14 @@
                 min="0.1"
                 max="50"
                 step="0.1"
-                @input="debouncedUpdateStyle"
+                @input="debouncedUpdateScale"
                 class="effect-slider"
               />
               <button
                 class="step-btn"
                 @click="
-                  scale = Math.round((scale + 0.1) * 10) / 10;
-                  updateStyle();
+                  scale = Math.min(50, Math.round((scale + 0.1) * 10) / 10);
+                  updateScale();
                 "
               >
                 +
@@ -75,7 +75,7 @@
                 @click="
                   lineHeight = Math.round((lineHeight - 0.1) * 10)
                     / 10;
-                  updateStyle();
+                  updateLineHeight();
                 "
               >
                 -
@@ -87,7 +87,7 @@
                 min="0.5"
                 max="3"
                 step="0.1"
-                @input="debouncedUpdateStyle"
+                @input="debouncedUpdateLineHeight"
                 class="effect-slider"
               />
               <button
@@ -95,7 +95,7 @@
                 @click="
                   lineHeight = Math.round((lineHeight + 0.1) * 10)
                     / 10;
-                  updateStyle();
+                  updateLineHeight();
                 "
               >
                 +
@@ -117,7 +117,7 @@
               type="color"
               id="text-color"
               v-model="textColor"
-              @input="debouncedUpdateStyle"
+              @input="debouncedUpdateTextColor"
               class="style-color-picker"
             />
           </div>
@@ -189,7 +189,7 @@
                     0,
                     Math.round((textColorOpacity - 0.05) * 100) / 100,
                   );
-                  updateStyle();
+                  updateTextColor();
                 "
               >
                 -
@@ -201,7 +201,7 @@
                 min="0"
                 max="1"
                 step="0.01"
-                @input="debouncedUpdateStyle"
+                @input="debouncedUpdateTextColor"
                 class="effect-slider"
               />
               <button
@@ -211,7 +211,7 @@
                     1,
                     Math.round((textColorOpacity + 0.05) * 100) / 100,
                   );
-                  updateStyle();
+                  updateTextColor();
                 "
               >
                 +
@@ -627,7 +627,7 @@ onMounted(() => {
 });
 
 // 選択テキストが変わったらスタイル設定を更新
-watch(selectedText, (text) => {
+watch(selectedText, (text, _oldText, onCleanup) => {
   if (text) {
     // 選択オブジェクトが有効であることを確認
     if (!text.canvas || (typeof text.isType === "function" ? text.isType("activeSelection") : (text.isType as unknown) === "activeSelection")) {
@@ -649,43 +649,37 @@ watch(selectedText, (text) => {
     isItalic.value = text.fontStyle === "italic";
     isUnderline.value = text.underline || false;
     textAlign.value = text.textAlign || "left";
-    const rScale = roundToPointOne(text.scaleX || text.scaleY || 1);
-    text.scaleX = rScale;
-    text.scaleY = rScale;
-    scale.value = rScale;
+    scale.value = roundToPointOne(text.scaleX || text.scaleY || 1);
     lineHeight.value = text.lineHeight || 1.2;
+
+    // キャンバス上でのリサイズ操作をスケールUIに同期
+    const syncScale = () => {
+      scale.value = roundToPointOne(text.scaleX || text.scaleY || 1);
+    };
+    const unsubscribeScaling = text.on("scaling", syncScale);
+    const unsubscribeModified = text.on("modified", syncScale);
+    onCleanup(() => {
+      unsubscribeScaling();
+      unsubscribeModified();
+    });
   }
 }, { immediate: true });
 
-// スタイルの更新
-const updateStyle = () => {
-  if (!selectedText.value) return;
+// フォントの更新
+const updateFontFamily = () => {
+  const targetText = selectedText.value;
+  if (!targetText) return;
 
   const font = fontFamily.value;
   const observer = new FontFaceObserver(font);
 
   const applyFont = () => {
-    if (!selectedText.value) return;
-    const rgba = hexToRgb(textColor.value);
     try {
-      updateTextStyle(selectedText.value, {
+      updateTextStyle(targetText, {
         fontFamily: font,
-        fontSize: fontSize.value,
-        fill: `rgb(${rgba.r} ${rgba.g} ${rgba.b} / ${
-          textColorOpacity.value * 100
-        }%)`,
-        fontWeight: isBold.value ? "bold" : "normal",
-        fontStyle: isItalic.value ? "italic" : "normal",
-        underline: isUnderline.value,
-        textAlign: textAlign.value as any,
-        scaleX: scale.value,
-        scaleY: scale.value,
-        lineHeight: lineHeight.value,
       });
-      selectedText.value.setCoords();
-      selectedText.value.canvas?.requestRenderAll();
     } catch (e) {
-      console.error("Error updating text style:", e);
+      console.error("Error updating font family:", e);
     }
   };
 
@@ -695,34 +689,49 @@ const updateStyle = () => {
   });
 };
 
-let updateTimer: number | undefined;
-const debouncedUpdateStyle = () => {
-  clearTimeout(updateTimer);
-  updateTimer = setTimeout(() => {
-    updateStyle();
-  }, 100);
+// スケールの更新
+const updateScale = () => {
+  if (!selectedText.value) return;
+  updateTextStyle(selectedText.value, {
+    scaleX: scale.value,
+    scaleY: scale.value,
+  });
 };
 
-const debouncedUpdateShadow = () => {
-  clearTimeout(updateTimer);
-  updateTimer = setTimeout(() => {
-    updateShadow();
-  }, 100);
+// 行の高さの更新
+const updateLineHeight = () => {
+  if (!selectedText.value) return;
+  updateTextStyle(selectedText.value, {
+    lineHeight: lineHeight.value,
+  });
 };
 
-const debouncedUpdateOutline = () => {
-  clearTimeout(updateTimer);
-  updateTimer = setTimeout(() => {
-    updateOutline();
-  }, 100);
+// テキスト色・透明度の更新
+const updateTextColor = () => {
+  if (!selectedText.value) return;
+  const rgba = hexToRgb(textColor.value);
+  updateTextStyle(selectedText.value, {
+    fill: `rgb(${rgba.r} ${rgba.g} ${rgba.b} / ${
+      textColorOpacity.value * 100
+    }%)`,
+  });
 };
 
-const debouncedUpdateBackgroundColor = () => {
-  clearTimeout(updateTimer);
-  updateTimer = setTimeout(() => {
-    updateBackgroundColor();
-  }, 100);
+const createDebounced = (fn: () => void, delay = 100) => {
+  let timer: number | undefined;
+  return () => {
+    clearTimeout(timer);
+    timer = setTimeout(fn, delay);
+  };
 };
+
+const debouncedUpdateFontFamily = createDebounced(updateFontFamily);
+const debouncedUpdateScale = createDebounced(updateScale);
+const debouncedUpdateLineHeight = createDebounced(updateLineHeight);
+const debouncedUpdateTextColor = createDebounced(updateTextColor);
+const debouncedUpdateShadow = createDebounced(() => updateShadow());
+const debouncedUpdateOutline = createDebounced(() => updateOutline());
+const debouncedUpdateBackgroundColor = createDebounced(() => updateBackgroundColor());
 
 // エフェクトのコピー
 const copyEffects = () => {
@@ -817,26 +826,38 @@ defineExpose({
 
 // 太字の切り替え
 const toggleBold = () => {
+  if (!selectedText.value) return;
   isBold.value = !isBold.value;
-  updateStyle();
+  updateTextStyle(selectedText.value, {
+    fontWeight: isBold.value ? "bold" : "normal",
+  });
 };
 
 // 斜体の切り替え
 const toggleItalic = () => {
+  if (!selectedText.value) return;
   isItalic.value = !isItalic.value;
-  updateStyle();
+  updateTextStyle(selectedText.value, {
+    fontStyle: isItalic.value ? "italic" : "normal",
+  });
 };
 
 // 下線の切り替え
 const toggleUnderline = () => {
+  if (!selectedText.value) return;
   isUnderline.value = !isUnderline.value;
-  updateStyle();
+  updateTextStyle(selectedText.value, {
+    underline: isUnderline.value,
+  });
 };
 
 // テキスト配置の設定
 const setTextAlign = (align: any) => {
+  if (!selectedText.value) return;
   textAlign.value = align;
-  updateStyle();
+  updateTextStyle(selectedText.value, {
+    textAlign: textAlign.value as any,
+  });
 };
 
 // 影設定
@@ -889,12 +910,6 @@ watch(selectedText, (text) => {
       backgroundColor.value = rgbToHex(rgba);
       backgroundColorOpacity.value = rgba.a ? rgba.a / 100 : 1;
     }
-
-    // scale
-    const roundScale = roundToPointOne(text.scaleX || text.scaleY || 1);
-    text.scaleX = roundScale;
-    text.scaleY = roundScale;
-    scale.value = roundScale;
   }
 }, { immediate: true });
 
