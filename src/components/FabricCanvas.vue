@@ -166,11 +166,14 @@ const hasSelection = computed(() => store.hasSelection);
 // キャンバスの初期化
 onMounted(() => {
   if (canvasEl.value) {
-    // キャンバスの初期化
+    // キャンバスの初期化（初期メモリ消費を抑えるためコンテナサイズで初期化）
     try {
+      const parentEl = canvasEl.value.parentElement;
+      const initialWidth = parentEl?.offsetWidth || Math.min(props.width, 300);
+      const initialHeight = parentEl?.offsetHeight || Math.min(props.height, 300);
       const canvas = initCanvas(canvasEl.value, {
-        width: props.width,
-        height: props.height,
+        width: initialWidth,
+        height: initialHeight,
         selection: true, // グループ選択を有効化
         preserveObjectStacking: true, // オブジェクトの重ね順を維持
       });
@@ -257,14 +260,25 @@ const addTextFromButton = () => {
   addText("テキストを入力");
 };
 
+// シーン座標系（背景画像の原寸）でのキャンバスサイズを取得
+const getSceneSize = () => {
+  if (!store.canvas) return { width: 0, height: 0 };
+  const zoom = store.canvas.getZoom() || 1;
+  return {
+    width: store.canvas.backgroundImage?.width || store.canvas.width / zoom,
+    height: store.canvas.backgroundImage?.height || store.canvas.height / zoom,
+  };
+};
+
 // 矩形の追加
 const addRect = () => {
   if (!store.canvas) return;
 
+  const scene = getSceneSize();
   const rect = createRect();
   rect.set({
-    left: (store.canvas.width - rect.width * rect.scaleX) / 2,
-    top: (store.canvas.height - rect.height * rect.scaleY) / 2,
+    left: (scene.width - rect.width * rect.scaleX) / 2,
+    top: (scene.height - rect.height * rect.scaleY) / 2,
   });
 
   store.canvas.add(rect);
@@ -277,6 +291,7 @@ const addText = (t: string = "") => {
   if (!store.canvas) return;
 
   // キャンバスの中央に新しいテキストを作成
+  const scene = getSceneSize();
   const scale = roundToPointOne(1 / store.canvas.getZoom());
   const text = createText(t || "テキストを入力", {
     left: 0,
@@ -291,12 +306,12 @@ const addText = (t: string = "") => {
   // キャンバスのサイズの90%を超える場合は縮小する
   const upperRate = 0.9;
   if (
-    text.width * scale > store.canvas.width * upperRate
-    || text.height * scale > store.canvas.height * upperRate
+    text.width * scale > scene.width * upperRate
+    || text.height * scale > scene.height * upperRate
   ) {
     const r = Math.min(
-      store.canvas.width * upperRate / (text.width * scale),
-      store.canvas.height * upperRate / (text.height * scale),
+      scene.width * upperRate / (text.width * scale),
+      scene.height * upperRate / (text.height * scale),
     );
     const rScale = roundToPointOne(r * scale);
     text.scaleX = rScale;
@@ -304,8 +319,8 @@ const addText = (t: string = "") => {
   }
 
   // テキストの位置を中央に設定
-  text.top = (store.canvas.height - text.height * text.scaleY) / 2;
-  text.left = (store.canvas.width - text.width * text.scaleX) / 2;
+  text.top = (scene.height - text.height * text.scaleY) / 2;
+  text.left = (scene.width - text.width * text.scaleX) / 2;
 
   store.canvas.add(text);
   store.canvas.setActiveObject(text);

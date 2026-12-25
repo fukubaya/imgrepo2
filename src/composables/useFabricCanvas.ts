@@ -1,8 +1,8 @@
 import { markRaw, ref } from "vue";
 
 // Fabric.jsをインポート
-import { Canvas, type CanvasOptions, config, FabricImage, Rect, Textbox, type TOptions } from "fabric";
-import { disposeFabricObject, isMobileDevice, releaseCanvasElement } from "../lib/common";
+import { Canvas, type CanvasOptions, FabricImage, Rect, Textbox, type TOptions } from "fabric";
+import { disposeFabricObject, releaseCanvasElement } from "../lib/common";
 
 /**
  * Fabric.jsキャンバスを操作するためのコンポーザブル
@@ -18,20 +18,12 @@ export function useFabricCanvas() {
    * @returns 初期化されたキャンバス
    */
   const initCanvas = (canvasEl: HTMLCanvasElement, options: TOptions<CanvasOptions> = {}): Canvas => {
-    const mobile = isMobileDevice();
-    if (mobile) {
-      // モバイルSafariのCanvasメモリ上限対策としてオブジェクトキャッシュの上限を抑える
-      config.configure({
-        perfLimitSizeTotal: 1024 * 1024,
-      });
-    }
-
     // Fabric.jsキャンバスの作成
+    // 表示サイズに合わせてsetDimensionsすることで、Retina画質を維持しつつCanvasメモリを大幅に削減する
     const fabricCanvas = markRaw(
       new Canvas(canvasEl, {
         preserveObjectStacking: true, // オブジェクトの重ね順を維持
         selection: true, // 複数選択を有効化
-        enableRetinaScaling: !mobile, // モバイルではDPR乗算によるCanvasメモリ爆発を防ぐ
         ...options,
       }),
     );
@@ -132,8 +124,6 @@ export function useFabricCanvas() {
     const scaleX = containerWidth / imgWidth;
     const scaleY = containerHeight / imgHeight;
     let scale = Math.min(scaleX, scaleY);
-    fCanvas.width = imgWidth;
-    fCanvas.height = imgHeight;
 
     // キャンバスのラッパー要素のサイズを設定
     let elWidth;
@@ -160,8 +150,11 @@ export function useFabricCanvas() {
       elHeight = containerWidth * (imgHeight / imgWidth);
     }
 
-    fCanvas.wrapperEl.style.width = elWidth + "px";
-    fCanvas.wrapperEl.style.height = elHeight + "px";
+    // 実Canvasバッキングストアを表示サイズに合わせる（未使用領域のメモリ消費を排除しつつRetina画質を維持）
+    fCanvas.setDimensions({
+      width: Math.round(elWidth),
+      height: Math.round(elHeight),
+    });
 
     return scale;
   };
@@ -199,15 +192,20 @@ export function useFabricCanvas() {
 
     // 選択状態を一時的に解除
     const activeObject = canvas.getActiveObject();
-    const z = canvas.getZoom();
+    const z = canvas.getZoom() || 1;
+    const exportWidth = canvas.backgroundImage?.width || Math.round(canvas.width / z);
+    const exportHeight = canvas.backgroundImage?.height || Math.round(canvas.height / z);
     canvas.discardActiveObject();
     canvas.requestRenderAll();
 
     // zoomを一時的に戻す
     canvas.setZoom(1.0);
 
-    // 一時Canvasに描画し、DataURL取得後に即座にGPUメモリを解放
-    const tempCanvas = canvas.toCanvasElement(1.0);
+    // 原寸サイズの一時Canvasに描画し、DataURL取得後に即座にGPUメモリを解放
+    const tempCanvas = canvas.toCanvasElement(1.0, {
+      width: exportWidth,
+      height: exportHeight,
+    });
     const mimeType = format === "jpeg" ? "image/jpeg" : "image/png";
     const dataUrl = tempCanvas.toDataURL(mimeType, quality);
     releaseCanvasElement(tempCanvas);
@@ -239,15 +237,20 @@ export function useFabricCanvas() {
 
     // 選択状態を一時的に解除
     const activeObject = canvas.getActiveObject();
-    const z = canvas.getZoom();
+    const z = canvas.getZoom() || 1;
+    const exportWidth = canvas.backgroundImage?.width || Math.round(canvas.width / z);
+    const exportHeight = canvas.backgroundImage?.height || Math.round(canvas.height / z);
     canvas.discardActiveObject();
     canvas.requestRenderAll();
 
     // zoomを一時的に戻す
     canvas.setZoom(1.0);
 
-    // 一時Canvasにフル解像度で描画
-    const tempCanvas = canvas.toCanvasElement(1.0);
+    // 原寸サイズの一時Canvasにフル解像度で描画
+    const tempCanvas = canvas.toCanvasElement(1.0, {
+      width: exportWidth,
+      height: exportHeight,
+    });
 
     // zoomと選択状態を復元
     canvas.setZoom(z);
