@@ -111,12 +111,12 @@
 
 <script setup lang="ts">
 import { Canvas } from "fabric";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useFabricCanvas } from "../composables/useFabricCanvas";
 import { useFabricRect } from "../composables/useFabricRect";
 import { useFabricText } from "../composables/useFabricText";
 import { DEFAULT_FONT } from "../constants/fonts";
-import { roundToPointOne } from "../lib/common";
+import { disposeFabricObject, roundToPointOne } from "../lib/common";
 import { useEditorStore } from "../stores/editorStore";
 
 // 状態
@@ -149,9 +149,11 @@ const canvasEl = ref<HTMLCanvasElement | null>(null);
 const store = useEditorStore();
 
 // コンポーザブル
-const { initCanvas, setBackgroundImage } = useFabricCanvas();
+const { initCanvas, disposeCanvas, setBackgroundImage } = useFabricCanvas();
 const { createText } = useFabricText();
 const { createRect } = useFabricRect();
+
+let localCanvas: Canvas | null = null;
 
 import { inject } from "vue";
 
@@ -174,6 +176,7 @@ onMounted(() => {
       });
 
       // ストアにキャンバスを設定
+      localCanvas = canvas;
       store.setCanvas(canvas);
 
       // イベントリスナーの設定
@@ -195,6 +198,18 @@ onMounted(() => {
     } catch (error) {
       console.error("キャンバス初期化エラー:", error);
     }
+  }
+});
+
+// アンマウント時にキャンバスとGPUメモリを確実に解放
+onUnmounted(() => {
+  if (localCanvas) {
+    if (store.canvas === localCanvas) {
+      store.setCanvas(null);
+    }
+    store.setSelectedObject(null);
+    disposeCanvas(localCanvas);
+    localCanvas = null;
   }
 });
 
@@ -328,6 +343,9 @@ watch(() => store.backgroundImage, async (newImage) => {
       }
     } else {
       if (store.canvas) {
+        if (store.canvas.backgroundImage) {
+          disposeFabricObject(store.canvas.backgroundImage);
+        }
         store.canvas.backgroundImage = undefined;
         store.canvas.requestRenderAll();
       }

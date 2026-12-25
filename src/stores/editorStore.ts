@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { markRaw } from "vue";
+import { disposeFabricObject } from "../lib/common";
 import type { EditorState } from "../types";
 
 // Fabric.jsをインポート
@@ -41,18 +42,22 @@ export const useEditorStore = defineStore("editor", {
 
   actions: {
     // キャンバスの設定
-    setCanvas(canvas: Canvas) {
-      this.canvas = canvas;
+    setCanvas(canvas: Canvas | null) {
+      this.canvas = canvas ? markRaw(canvas) : null;
     },
 
     // 背景画像の設定
-    setBackgroundImage(dataUrl: string | null) {
-      this.backgroundImage = dataUrl;
+    setBackgroundImage(imageUrl: string | null) {
+      if (this.backgroundImage === imageUrl) return;
+      if (this.backgroundImage && this.backgroundImage.startsWith("blob:")) {
+        URL.revokeObjectURL(this.backgroundImage);
+      }
+      this.backgroundImage = imageUrl;
     },
 
     // 選択オブジェクトの設定
     setSelectedObject(object: any | null) {
-      this.selectedObject = object;
+      this.selectedObject = object ? markRaw(object) : null;
     },
 
     // 編集状態の設定
@@ -64,8 +69,10 @@ export const useEditorStore = defineStore("editor", {
     deleteSelectedObject() {
       if (!this.canvas || !this.selectedObject) return;
 
-      this.canvas.remove(this.selectedObject);
+      const target = this.selectedObject;
+      this.canvas.remove(target);
       this.setSelectedObject(null);
+      disposeFabricObject(target);
       this.canvas.requestRenderAll();
     },
 
@@ -127,9 +134,17 @@ export const useEditorStore = defineStore("editor", {
     clearCanvas() {
       if (!this.canvas) return;
 
+      // 各オブジェクトのキャッシュCanvasを明示的に解放
+      for (const obj of this.canvas.getObjects()) {
+        disposeFabricObject(obj);
+      }
+      if (this.canvas.backgroundImage) {
+        disposeFabricObject(this.canvas.backgroundImage);
+      }
+
       // キャンバスをクリア
       this.canvas.clear();
-      this.backgroundImage = null;
+      this.setBackgroundImage(null);
       this.setSelectedObject(null);
       this.canvas.requestRenderAll();
     },

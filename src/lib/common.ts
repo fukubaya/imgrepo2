@@ -34,6 +34,38 @@ export const rgbToHex: (color: Color) => string = (color: Color) => {
   return `#${((1 << 24) + (color.r << 16) + (color.g << 8) + color.b).toString(16).slice(1)}`;
 };
 
+// モバイル端末判定
+export const isMobileDevice = (): boolean => {
+  if (typeof navigator === "undefined") return false;
+  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
+    navigator.userAgent,
+  );
+};
+
+// Canvas要素のGPUバッキングストアを明示的に解放（特にiOS Safari向け）
+export const releaseCanvasElement = (canvas?: HTMLCanvasElement | null): void => {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+};
+
+// Fabricオブジェクトの内部キャッシュCanvasを明示的に解放して破棄
+export const disposeFabricObject = (obj: unknown): void => {
+  if (!obj || typeof obj !== "object") return;
+  const target = obj as {
+    _cacheCanvas?: HTMLCanvasElement | null;
+    dispose?: () => void;
+    getObjects?: () => unknown[];
+  };
+  if (typeof target.getObjects === "function") {
+    for (const child of target.getObjects()) {
+      disposeFabricObject(child);
+    }
+  }
+  releaseCanvasElement(target._cacheCanvas);
+  target.dispose?.();
+};
+
 export const isAvailableFont: (document: Document, font: FontOption) => boolean = (document, font) => {
   // baseフォントの場合は常にtrueを返す
   const baseFonts = ["monospace", "sans-serif", "serif"];
@@ -55,6 +87,7 @@ export const isAvailableFont: (document: Document, font: FontOption) => boolean 
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) {
+    releaseCanvasElement(canvas);
     localStorage.setItem(cacheKey, "true");
     return true;
   }
@@ -68,13 +101,13 @@ export const isAvailableFont: (document: Document, font: FontOption) => boolean 
 
     // ベースフォントと比較してサイズが変わらない場合はフォントが利用不可
     if (newSize === baselineSize) {
-      canvas.remove();
+      releaseCanvasElement(canvas);
       localStorage.setItem(cacheKey, "false");
       return false;
     }
   }
 
-  canvas.remove();
+  releaseCanvasElement(canvas);
   localStorage.setItem(cacheKey, "true");
   return true;
 };

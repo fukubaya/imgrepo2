@@ -1,7 +1,8 @@
-import { ref } from "vue";
+import { markRaw, ref } from "vue";
 
 // Fabric.jsをインポート
-import { Canvas, type CanvasOptions, FabricImage, Rect, Textbox, type TOptions } from "fabric";
+import { Canvas, type CanvasOptions, config, FabricImage, Rect, Textbox, type TOptions } from "fabric";
+import { disposeFabricObject, isMobileDevice, releaseCanvasElement } from "../lib/common";
 
 /**
  * Fabric.jsキャンバスを操作するためのコンポーザブル
@@ -17,17 +18,55 @@ export function useFabricCanvas() {
    * @returns 初期化されたキャンバス
    */
   const initCanvas = (canvasEl: HTMLCanvasElement, options: TOptions<CanvasOptions> = {}): Canvas => {
+    const mobile = isMobileDevice();
+    if (mobile) {
+      // モバイルSafariのCanvasメモリ上限対策としてオブジェクトキャッシュの上限を抑える
+      config.configure({
+        perfLimitSizeTotal: 1024 * 1024,
+      });
+    }
+
     // Fabric.jsキャンバスの作成
-    const fabricCanvas = new Canvas(canvasEl, {
-      preserveObjectStacking: true, // オブジェクトの重ね順を維持
-      selection: true, // 複数選択を有効化
-      ...options,
-    });
+    const fabricCanvas = markRaw(
+      new Canvas(canvasEl, {
+        preserveObjectStacking: true, // オブジェクトの重ね順を維持
+        selection: true, // 複数選択を有効化
+        enableRetinaScaling: !mobile, // モバイルではDPR乗算によるCanvasメモリ爆発を防ぐ
+        ...options,
+      }),
+    );
 
     // キャンバス参照を設定
     canvas.value = fabricCanvas;
 
     return fabricCanvas;
+  };
+
+  /**
+   * キャンバスの安全な破棄（Canvas要素のGPUメモリも明示解放）
+   * @param fCanvas キャンバス
+   */
+  const disposeCanvas = (fCanvas: Canvas | null) => {
+    if (!fCanvas) return;
+
+    const lowerEl = fCanvas.lowerCanvasEl;
+    const upperEl = fCanvas.upperCanvasEl;
+
+    for (const obj of fCanvas.getObjects()) {
+      disposeFabricObject(obj);
+    }
+    disposeFabricObject(fCanvas.backgroundImage);
+    disposeFabricObject(fCanvas.overlayImage);
+
+    void fCanvas.dispose();
+
+    // iOS SafariでGPUバッキングストアを即時解放するためサイズを0にする
+    releaseCanvasElement(lowerEl);
+    releaseCanvasElement(upperEl);
+
+    if (canvas.value === fCanvas) {
+      canvas.value = null;
+    }
   };
 
   /**
@@ -49,6 +88,11 @@ export function useFabricCanvas() {
         try {
           const scale = resizeCanvas(fCanvas, fabricImage);
 
+          // 以前の背景画像があればキャッシュを解放
+          if (fCanvas.backgroundImage) {
+            disposeFabricObject(fCanvas.backgroundImage);
+          }
+
           // 画像を配置
           fabricImage.set({
             originX: "left",
@@ -60,7 +104,7 @@ export function useFabricCanvas() {
           });
 
           // 背景として設定
-          fCanvas.backgroundImage = fabricImage;
+          fCanvas.backgroundImage = markRaw(fabricImage);
           fCanvas.setZoom(scale);
           fCanvas.requestRenderAll();
           resolve();
@@ -142,7 +186,7 @@ export function useFabricCanvas() {
   };
 
   /**
-   * キャンバスのエクスポート
+   * キャンバスのエクスポート（データURL）
    * @param canvas キャンバス
    * @param options エクスポートオプション
    * @returns データURL
@@ -162,12 +206,11 @@ export function useFabricCanvas() {
     // zoomを一時的に戻す
     canvas.setZoom(1.0);
 
-    // 画像としてエクスポート
-    const dataUrl = canvas.toDataURL({
-      format,
-      quality,
-      multiplier: 1.0,
-    });
+    // 一時Canvasに描画し、DataURL取得後に即座にGPUメモリを解放
+    const tempCanvas = canvas.toCanvasElement(1.0);
+    const mimeType = format === "jpeg" ? "image/jpeg" : "image/png";
+    const dataUrl = tempCanvas.toDataURL(mimeType, quality);
+    releaseCanvasElement(tempCanvas);
 
     // zoomを戻す
     canvas.setZoom(z);
@@ -181,13 +224,56 @@ export function useFabricCanvas() {
     return dataUrl;
   };
 
+  /**
+   * キャンバスのエクスポート（Blob・低メモリ）
+   * Base64文字列を介さずBlobを生成し、一時CanvasのGPUメモリを即座に解放する
+   * @param canvas キャンバス
+   * @param options エクスポートオプション
+   * @returns Promise<Blob | null>
+   */
+  const exportCanvasBlob = (
+    canvas: Canvas,
+    options: { format?: "png" | "jpeg"; quality?: number } = {},
+  ): Promise<Blob | null> => {
+    const { format = "png", quality = 1 } = options;
+
+    // 選択状態を一時的に解除
+    const activeObject = canvas.getActiveObject();
+    const z = canvas.getZoom();
+    canvas.discardActiveObject();
+    canvas.requestRenderAll();
+
+    // zoomを一時的に戻す
+    canvas.setZoom(1.0);
+
+    // 一時Canvasにフル解像度で描画
+    const tempCanvas = canvas.toCanvasElement(1.0);
+
+    // zoomと選択状態を復元
+    canvas.setZoom(z);
+    if (activeObject) {
+      canvas.setActiveObject(activeObject);
+      canvas.requestRenderAll();
+    }
+
+    const mimeType = format === "jpeg" ? "image/jpeg" : "image/png";
+    return new Promise((resolve) => {
+      tempCanvas.toBlob((blob) => {
+        releaseCanvasElement(tempCanvas);
+        resolve(blob);
+      }, mimeType, quality);
+    });
+  };
+
   return {
     canvas,
     initCanvas,
+    disposeCanvas,
     setBackgroundImage,
     resizeCanvas,
     selectObject,
     deselectAll,
     exportCanvas,
+    exportCanvasBlob,
   };
 }

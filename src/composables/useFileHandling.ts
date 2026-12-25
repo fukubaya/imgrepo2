@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { releaseCanvasElement } from "../lib/common";
 
 // mobile safari の制限のため 4096 * 4096 を超える画像は縮小する
 // 少し小さめのサイズを上限とする
@@ -15,8 +16,9 @@ export function useFileHandling() {
 
   /**
    * 画像ファイルの読み込み
+   * Base64文字列の多重保持を避けるためObject URLを使用する
    * @param file ファイルオブジェクト
-   * @returns Promise<string> データURL
+   * @returns Promise<string> Object URL
    */
   const loadImageFile = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -32,64 +34,69 @@ export function useFileHandling() {
         return;
       }
 
-      // FileReaderの作成
-      const reader = new FileReader();
+      const rawUrl = URL.createObjectURL(file);
+      const orgimg = new Image();
 
-      // 読み込み完了時の処理
-      reader.onload = (e) => {
-        if (e.target?.result) {
-          const dataUrl = e.target.result as string;
-          const orgimg = new Image();
-          orgimg.onload = () => {
-            // 最大サイズを超える場合は縮小してからデータURLを生成
-            if (orgimg.width * orgimg.height > MAX_IMAGE_SIZE) {
-              const r = Math.sqrt(MAX_IMAGE_SIZE / (orgimg.width * orgimg.height));
-              const newimg = document.createElement("canvas");
-              newimg.width = orgimg.width * r;
-              newimg.height = orgimg.height * r;
-              const ctx = newimg.getContext("2d");
-              ctx?.drawImage(orgimg, 0, 0, newimg.width, newimg.height);
-              resolve(newimg.toDataURL(file.type));
+      orgimg.onload = () => {
+        // 最大サイズを超える場合は縮小してからObject URLを生成
+        if (orgimg.width * orgimg.height > MAX_IMAGE_SIZE) {
+          const r = Math.sqrt(MAX_IMAGE_SIZE / (orgimg.width * orgimg.height));
+          const newimg = document.createElement("canvas");
+          newimg.width = Math.round(orgimg.width * r);
+          newimg.height = Math.round(orgimg.height * r);
+          const ctx = newimg.getContext("2d");
+          ctx?.drawImage(orgimg, 0, 0, newimg.width, newimg.height);
+
+          const outputType = file.type === "image/png" ? "image/png" : "image/jpeg";
+          newimg.toBlob((blob) => {
+            releaseCanvasElement(newimg);
+            orgimg.src = "";
+            URL.revokeObjectURL(rawUrl);
+            isLoading.value = false;
+
+            if (blob) {
+              resolve(URL.createObjectURL(blob));
             } else {
-              resolve(dataUrl);
+              errorMessage.value = "画像の縮小処理に失敗しました";
+              reject(new Error("画像の縮小処理に失敗しました"));
             }
-            isLoading.value = false;
-          };
-          orgimg.onerror = () => {
-            isLoading.value = false;
-            errorMessage.value = "画像データの解析に失敗しました";
-            reject(new Error("画像データの解析に失敗しました"));
-          };
-          orgimg.src = dataUrl;
+          }, outputType, 0.92);
         } else {
+          orgimg.src = "";
           isLoading.value = false;
-          errorMessage.value = "ファイルの読み込みに失敗しました";
-          reject(new Error("ファイルの読み込みに失敗しました"));
+          resolve(rawUrl);
         }
       };
 
-      // エラー時の処理
-      reader.onerror = () => {
+      orgimg.onerror = () => {
+        orgimg.src = "";
+        URL.revokeObjectURL(rawUrl);
         isLoading.value = false;
-        errorMessage.value = "ファイルの読み込み中にエラーが発生しました";
-        reject(new Error("ファイルの読み込み中にエラーが発生しました"));
+        errorMessage.value = "画像データの解析に失敗しました";
+        reject(new Error("画像データの解析に失敗しました"));
       };
 
-      // ファイルをデータURLとして読み込み
-      reader.readAsDataURL(file);
+      orgimg.src = rawUrl;
     });
   };
 
   /**
-   * データURLから画像をダウンロード
-   * @param dataUrl データURL
+   * データURLまたはBlobから画像をダウンロード
+   * @param source データURLまたはBlob
    * @param filename ファイル名
    * @param format ファイル形式
    */
-  const downloadImage = (dataUrl: string, filename: string, format: "png" | "jpg" = "png") => {
+  const downloadImage = (
+    source: string | Blob,
+    filename: string,
+    format: "png" | "jpg" = "png",
+  ) => {
+    const isBlob = source instanceof Blob;
+    const url = isBlob ? URL.createObjectURL(source) : source;
+
     // ダウンロード用のリンク要素を作成
     const link = document.createElement("a");
-    link.href = dataUrl;
+    link.href = url;
     link.download = `${filename}.${format}`;
 
     // リンクをクリック（ダウンロード開始）
@@ -98,16 +105,25 @@ export function useFileHandling() {
 
     // リンク要素を削除
     document.body.removeChild(link);
+
+    // Blobから生成したObject URLを解放
+    if (isBlob) {
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   };
 
   /**
    * 画像の共有（モバイル向け）
-   * @param dataUrl データURL
+   * @param source データURLまたはBlob
    * @param title タイトル
    * @param format ファイル形式
    * @returns Promise<boolean> 共有成功時はtrue
    */
-  const shareImage = async (dataUrl: string, title: string, format: "png" | "jpg" = "png"): Promise<boolean> => {
+  const shareImage = async (
+    source: string | Blob,
+    title: string,
+    format: "png" | "jpg" = "png",
+  ): Promise<boolean> => {
     // Web Share APIが利用可能かチェック
     if (!navigator.share || !navigator.canShare) {
       errorMessage.value = "共有機能はこのブラウザでサポートされていません";
@@ -115,12 +131,15 @@ export function useFileHandling() {
     }
 
     try {
-      // データURLからBlobを作成
-      const res = await fetch(dataUrl);
-      const blob = await res.blob();
+      // Blobを取得（すでにBlobならそのまま利用）
+      const blob = source instanceof Blob
+        ? source
+        : await (await fetch(source)).blob();
+
+      const mimeType = format === "jpg" ? "image/jpeg" : "image/png";
 
       // ファイルオブジェクトを作成
-      const file = new File([blob], `${title}.${format}`, { type: `image/${format}` });
+      const file = new File([blob], `${title}.${format}`, { type: mimeType });
 
       // 共有データを作成
       const shareData = {
